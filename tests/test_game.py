@@ -1,6 +1,6 @@
 """Chromium regression tests; pip install -r tests/requirements.txt; playwright install chromium."""
 from pathlib import Path
-import json, os, shutil, sys
+import json, math, os, shutil, sys
 from playwright.sync_api import sync_playwright
 ROOT=Path(__file__).resolve().parents[1]
 HTML=(ROOT/'index.html').read_text(encoding='utf-8')
@@ -25,6 +25,18 @@ def touch(client, kind, *points):
 
 def moved(point, x, y):
     return {**point,'x':point['x']+x,'y':point['y']+y}
+
+def steer(page, client, origin, dx, dy):
+    point=moved(origin,dx,dy)
+    touch(client,'touchMove',point)
+    # Chromium may align pointermove delivery with the next animation frame.
+    scale=min(1,23/(math.hypot(dx,dy) or 1))
+    page.wait_for_function("""([x,y]) => {
+        const style = document.querySelector('#joystick').style;
+        return Math.abs(parseFloat(style.getPropertyValue('--stick-x')) - x) < 1 &&
+               Math.abs(parseFloat(style.getPropertyValue('--stick-y')) - y) < 1;
+    }""",arg=[dx*scale,dy*scale],timeout=3000)
+    return point
 
 JS=r'''() => {
  const t=__inkTest, out=[];const ok=(name,pass)=>out.push({name,pass:!!pass});const snap=()=>t.snapshot();const step=n=>t.step(n);const press=(k,n=1)=>{t.keys.add(k);t.pressed.add(k);step(n);t.keys.delete(k);};const reset=()=>t.start();
@@ -69,7 +81,7 @@ with sync_playwright() as p:
             client=pg.context.new_cdp_session(pg)
             origin=touch_point(pg.locator('#joystick'))
             touch(client,'touchStart',origin)
-            touch(client,'touchMove',moved(origin,40,0))
+            steer(pg,client,origin,40,0)
         else:pg.keyboard.down('ArrowRight')
         pg.wait_for_timeout(1400)
         if mobile:touch(client,'touchEnd')
@@ -88,23 +100,24 @@ with sync_playwright() as p:
     snap=lambda: pg.evaluate('__inkTest.snapshot().player')
     step=lambda n: pg.evaluate('(n) => __inkTest.step(n)',n)
     touch(client,'touchStart',origin)
-    touch(client,'touchMove',moved(origin,4,2))
     step(8)
-    check('joystick dead zone off center',snap()['x']==1.1 and snap()['z']==0)
-    touch(client,'touchMove',moved(origin,0,-40))
+    check('joystick touch starts neutral off center',snap()['x']==1.1 and snap()['z']==0)
+    steer(pg,client,origin,0,-40)
     step(8)
     check('joystick upward moves into the arena',snap()['x']==1.1 and snap()['z']<-.2)
-    touch(client,'touchMove',moved(origin,42,42))
+    steer(pg,client,origin,42,42)
     step(8)
     check('joystick diagonal moves right and down',snap()['x']>1.4 and snap()['z']>-.2)
-    left=moved(origin,-32,0)
     before=snap()
-    touch(client,'touchMove',left)
+    steer(pg,client,origin,-32,0)
     step(8)
     check('joystick steering reverses while held outside the pad',
           snap()['x']<before['x'] and snap()['z']==before['z'] and snap()['face']==-1)
-    right=moved(origin,42,0)
-    touch(client,'touchMove',right)
+    before=snap()
+    steer(pg,client,origin,4,2)
+    step(8)
+    check('returning stick to its dead zone stops movement',snap()['x']==before['x'] and snap()['z']==before['z'])
+    right=steer(pg,client,origin,42,0)
     touch(client,'touchStart',right,guard)
     before=snap()
     step(8)
@@ -115,7 +128,7 @@ with sync_playwright() as p:
     check('touch cancellation clears stick and guard',
           snap()['x']==before['x'] and not snap()['guard'] and not pg.locator('.joystick.active, .controls .held').count())
     touch(client,'touchStart',origin)
-    touch(client,'touchMove',right)
+    steer(pg,client,origin,42,0)
     touch(client,'touchStart',right,punch)
     before=snap()
     step(8)
@@ -135,7 +148,7 @@ with sync_playwright() as p:
     step(1)
     check('releasing the keyboard guard ends guard',not snap()['guard'])
     touch(client,'touchStart',origin)
-    touch(client,'touchMove',right)
+    steer(pg,client,origin,42,0)
     pg.keyboard.press('KeyP')
     pg.keyboard.press('KeyP')
     touch(client,'touchMove',moved(origin,48,0))
