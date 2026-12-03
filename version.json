@@ -1,0 +1,9 @@
+{
+  "name": "INK FIST",
+  "version": "1.2.0",
+  "releaseDate": "2026-12-03",
+  "stages": 10,
+  "enemyTypes": 8,
+  "runtimeDependencies": 0,
+  "saveSchema": 1
+}

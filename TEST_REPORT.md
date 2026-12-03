@@ -1,0 +1,159 @@
+# INK FIST v1.2.0 검증 보고서
+
+- 기준: v1.1 소스를 확장한 v1.2.0 최종 빌드 (2026-12-03).
+- JavaScript 문법 검사, 소스와 루트 HTML 일치 검사, GitHub Actions YAML/버전 JSON 파싱 검사 통과.
+- Chromium + Playwright 자동 검사 **139/139 통과** (Canvas 3D fallback).
+- 10개 관문에 대한 일반 교전 완료, 보스 등장, 2단계 진입, 보스 격파 후 관문 전이, 최종 승리 및 재시작 확인.
+- 별도 테스트에서 실제 게임 판정으로 주먹/발차기/방어/필살기/무기 내구도, 피해 증가, 수비형 AI와 추격형 AI 확인.
+- 브라우저 RAF를 사용하는 정상 화면에서 마우스 클릭·Enter·터치 시작, 이동 후 교전, 일시정지/재개 확인. WebGL 초기화 예외·셰이더 실패·ResizeObserver 부재·오디오/저장소 차단 상황 검사.
+- 360×780, 390×844, 844×390, 768×1024, 1280×800 화면에서 조작 버튼의 좌우 넘침 검사 통과. PC/모바일 스크린샷도 직접 확인.
+
+## 검증 범위와 제한
+
+- 전체 스테이지 전이는 테스트 훅으로 적을 격파하고 플레이어 위치를 설정하여 상태 전이를 검증했습니다. 10개 스테이지 전체를 사람이 실제 전투로 완주하거나 난이도를 장시간 조정한 것은 아닙니다.
+- 현재 환경에서 WebGL 컨텍스트가 제공되지 않아 실제 GPU WebGL 렌더링은 검증하지 못했습니다. Canvas 3D fallback에서 검증했습니다.
+- 직접 URL 탐색은 환경 정책에 의해 차단되어 Chromium DOM에 배포 HTML을 로드했습니다. 저장 복원 테스트는 localStorage API를 모사하여 수행했으며 실제 사이트 origin에서 새로고침 후의 영구 저장은 미검증입니다.
+- GitHub Actions 워크플로와 YAML은 확인했으나 실제 GitHub 저장소에 푸시하거나 Pages 배포를 수행하지 않았습니다. GitHub에서 최초 Pages 설정 후 실제 워크플로 실행 결과를 확인해야 합니다.
+- 테스트는 `python tests/test_game.py`로 재실행할 수 있습니다. 정상 게임에는 테스트 의존성이 필요하지 않습니다.
+
+## 검사 목록
+
+- PASS: renderer initializes
+- PASS: start button
+- PASS: 10 stages in HUD
+- PASS: horizontal movement
+- PASS: depth movement
+- PASS: jump rises
+- PASS: jump lands
+- PASS: pick up staff
+- PASS: weapon durability decreases
+- PASS: punch hits enemy
+- PASS: normal hit earns focus
+- PASS: kick defeats enemy
+- PASS: enemy attacks player
+- PASS: guard reduces damage
+- PASS: guard earns focus
+- PASS: dodge moves and invulnerability
+- PASS: pause freezes movement
+- PASS: resume
+- PASS: wave triggers and gate locks
+- PASS: special needs full gauge
+- PASS: special ready HUD
+- PASS: special hits both sides
+- PASS: special outside radius unaffected
+- PASS: special consumes gauge without self-refill
+- PASS: sentinel guards
+- PASS: sentinel front guard mitigates
+- PASS: runner pursues quickly
+- PASS: stage 1 waves cleared
+- PASS: stage 1 boss spawns
+- PASS: stage 1 boss phase II
+- PASS: stage 1 clear
+- PASS: stage 1 reward selection
+- PASS: next stage 2
+- PASS: stage 2 waves cleared
+- PASS: stage 2 boss spawns
+- PASS: stage 2 boss phase II
+- PASS: stage 2 clear
+- PASS: stage 2 reward selection
+- PASS: next stage 3
+- PASS: stage 3 waves cleared
+- PASS: stage 3 boss spawns
+- PASS: stage 3 boss phase II
+- PASS: stage 3 clear
+- PASS: stage 3 reward selection
+- PASS: next stage 4
+- PASS: stage 4 waves cleared
+- PASS: stage 4 boss spawns
+- PASS: stage 4 boss phase II
+- PASS: stage 4 clear
+- PASS: stage 4 reward selection
+- PASS: next stage 5
+- PASS: stage 5 waves cleared
+- PASS: stage 5 boss spawns
+- PASS: stage 5 boss phase II
+- PASS: stage 5 clear
+- PASS: stage 5 reward selection
+- PASS: next stage 6
+- PASS: stage 6 waves cleared
+- PASS: stage 6 boss spawns
+- PASS: stage 6 boss phase II
+- PASS: stage 6 clear
+- PASS: stage 6 reward selection
+- PASS: next stage 7
+- PASS: stage 7 waves cleared
+- PASS: stage 7 boss spawns
+- PASS: stage 7 boss phase II
+- PASS: stage 7 clear
+- PASS: stage 7 reward selection
+- PASS: next stage 8
+- PASS: stage 8 waves cleared
+- PASS: stage 8 boss spawns
+- PASS: stage 8 boss phase II
+- PASS: stage 8 clear
+- PASS: stage 8 reward selection
+- PASS: next stage 9
+- PASS: stage 9 waves cleared
+- PASS: stage 9 boss spawns
+- PASS: stage 9 boss phase II
+- PASS: stage 9 clear
+- PASS: stage 9 reward selection
+- PASS: next stage 10
+- PASS: stage 10 waves cleared
+- PASS: stage 10 boss spawns
+- PASS: stage 10 boss phase II
+- PASS: stage 10 clear
+- PASS: checkpoint cleared on victory
+- PASS: best score updates
+- PASS: restart resets score stage growth
+- PASS: deterministic runtime errors absent
+- PASS: saved stage shown on title
+- PASS: resume stage score and kills
+- PASS: resume HP weapon focus growth
+- PASS: power upgrade applied to actual attack
+- PASS: return title retains checkpoint
+- PASS: return title resume
+- PASS: invalid save ignored
+- PASS: normal initialized
+- PASS: normal no normal harness
+- PASS: normal clicked start
+- PASS: normal live movement/wave
+- PASS: normal pause
+- PASS: normal resume
+- PASS: WebGL context throws initialized
+- PASS: WebGL context throws no normal harness
+- PASS: WebGL context throws clicked start
+- PASS: WebGL context throws live movement/wave
+- PASS: WebGL context throws pause
+- PASS: WebGL context throws resume
+- PASS: WebGL shader failure initialized
+- PASS: WebGL shader failure no normal harness
+- PASS: WebGL shader failure clicked start
+- PASS: WebGL shader failure live movement/wave
+- PASS: WebGL shader failure pause
+- PASS: WebGL shader failure resume
+- PASS: missing ResizeObserver initialized
+- PASS: missing ResizeObserver no normal harness
+- PASS: missing ResizeObserver clicked start
+- PASS: missing ResizeObserver live movement/wave
+- PASS: missing ResizeObserver pause
+- PASS: missing ResizeObserver resume
+- PASS: blocked audio and storage initialized
+- PASS: blocked audio and storage no normal harness
+- PASS: blocked audio and storage clicked start
+- PASS: blocked audio and storage live movement/wave
+- PASS: blocked audio and storage pause
+- PASS: blocked audio and storage resume
+- PASS: mobile tap initialized
+- PASS: mobile tap no normal harness
+- PASS: mobile tap clicked start
+- PASS: mobile tap live movement/wave
+- PASS: 360x780 controls fit
+- PASS: 390x844 controls fit
+- PASS: 844x390 controls fit
+- PASS: 768x1024 controls fit
+- PASS: 1280x800 controls fit
+- PASS: Enter start
+- PASS: focus loss does not repause
+- PASS: renderer failure explicitly reported
+- PASS: engine parse failure explicitly reported
