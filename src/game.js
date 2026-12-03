@@ -53,7 +53,7 @@ const STAGES=[
 ];
 const MOVES={punch:{duration:.36,wind:.105,end:.205,range:1.48,damage:13,stun:.20,push:.43},hook:{duration:.43,wind:.135,end:.245,range:1.57,damage:17,stun:.24,push:.57},upper:{duration:.53,wind:.17,end:.32,range:1.56,damage:23,stun:.37,push:.92},kick:{duration:.59,wind:.19,end:.35,range:2.03,damage:25,stun:.32,push:.82},palm:{duration:.73,wind:.28,end:.46,range:1.78,damage:31,stun:.43,push:1.05},staff:{duration:.60,wind:.18,end:.38,range:2.65,damage:29,stun:.36,push:.92},blade:{duration:.55,wind:.16,end:.35,range:2.42,damage:33,stun:.38,push:.96},smash:{duration:.90,wind:.43,end:.62,range:2.15,damage:24,stun:.45,push:1.1},burst:{duration:.75,wind:.20,end:.37,range:2.65,damage:44,stun:.55,push:1.25}};
 const KIND={grunt:{hp:35,speed:1.8,scale:.92,move:'punch',damage:8},kicker:{hp:45,speed:2.15,scale:.97,move:'kick',damage:10},staff:{hp:50,speed:1.65,scale:1.02,move:'staff',damage:11},brute:{hp:74,speed:1.26,scale:1.22,move:'smash',damage:16},blade:{hp:56,speed:2.0,scale:1.0,move:'blade',damage:12},master:{hp:100,speed:2.3,scale:1.14,move:'palm',damage:14},runner:{hp:43,speed:2.85,scale:.88,move:'hook',damage:11},sentinel:{hp:65,speed:1.55,scale:1.08,move:'palm',damage:13}};
-const keys=new Set(), pressed=new Set(), touchCounts=new Map();let muted=false,audio=null;
+const keys=new Set(), pressed=new Set();let muted=false,audio=null;
 function sfx(type){if(muted)return;try{audio??=new (window.AudioContext||window.webkitAudioContext)();if(audio.state==='suspended')audio.resume().catch(()=>{});const t=audio.currentTime,o=audio.createOscillator(),g=audio.createGain();o.connect(g);g.connect(audio.destination);let [f1,f2,d,vol,shape]=({hit:[145,46,.10,.09,'triangle'],swing:[340,140,.08,.035,'triangle'],jump:[170,490,.13,.05,'sine'],block:[350,95,.09,.05,'square'],pickup:[420,850,.17,.045,'sine'],win:[330,660,.37,.05,'triangle'],hurt:[110,42,.19,.08,'sawtooth']})[type]||[220,100,.1,.03,'sine'];o.type=shape;o.frequency.setValueAtTime(f1,t);o.frequency.exponentialRampToValueAtTime(f2,t+d);g.gain.setValueAtTime(vol,t);g.gain.exponentialRampToValueAtTime(.001,t+d);o.start(t);o.stop(t+d);}catch{}}
 let state='menu', stage=0, P, enemies=[], drops=[], particles=[], floaters=[], score=0,best=0,combo=0,comboTime=0,wave=0,gate=null,bossMade=false,cam=0,shake=0,hitstop=0,clock=0,toastTime=0,cleared=0,kills=0,enemyId=0,pausedFrom='play';
 try{best=Math.max(0,Number(localStorage.getItem('ink-fist-best-v1'))||0);}catch{}
@@ -80,12 +80,138 @@ function panel(kicker,title,desc,button,hint){$('panelKicker').textContent=kicke
 function hidePanel(){$('overlay').hidden=true;}
 function action(){if(document.documentElement.dataset.inkStatus!=='ready')return;if(state==='menu'||state==='over'||state==='win')start();else if(state==='clear'){if(upgrades[selectedUpgrade]<UPGRADE_CAP)upgrades[selectedUpgrade]++;stageInit(stage+1,true);focus=Math.max(35,focus);state='play';saveCheckpoint();hidePanel();updateHud();toast('STAGE '+String(stage+1).padStart(2,'0')+' · '+STAGES[stage].name,2);}else if(state==='pause'){state=pausedFrom;hidePanel();}clearInput();sfx('pickup');}
 function pause(){if(state==='play'){pausedFrom=state;state='pause';panel('BREAK','잠시 정지','호흡을 고르고 다시 전투를 이어가세요.','계속하기','P 또는 ENTER로 재개');}else if(state==='pause'){state=pausedFrom;hidePanel();}clearInput();}
-function clearInput(){keys.clear();pressed.clear();touchCounts.clear();document.querySelectorAll('[data-key]').forEach(b=>b.classList.remove('held'));}
 const keymap={KeyA:'ArrowLeft',KeyD:'ArrowRight',KeyW:'ArrowUp',KeyS:'ArrowDown',ShiftRight:'ShiftLeft'};
 const allowed=new Set(['ArrowLeft','ArrowRight','ArrowUp','ArrowDown','Space','KeyJ','KeyK','KeyL','KeyQ','KeyE','KeyR','ShiftLeft','KeyP','Escape','Enter','KeyF']);
-addEventListener('keydown',e=>{const k=keymap[e.code]||e.code;if(!allowed.has(k))return;e.preventDefault();if(e.repeat)return;if(k==='Enter'){if(state!=='play')action();return;}if(k==='KeyP'||k==='Escape'){pause();return;}if(k==='KeyF'){fullscreen();return;}keys.add(k);pressed.add(k);document.querySelector(`[data-key="${k}"]`)?.classList.add('held');});addEventListener('keyup',e=>{let k=keymap[e.code]||e.code;keys.delete(k);document.querySelector(`[data-key="${k}"]`)?.classList.remove('held');});
-addEventListener('blur',clearInput);document.addEventListener('visibilitychange',()=>{if(document.hidden&&state==='play')pause();});
-for(const b of document.querySelectorAll('[data-key]')){const k=b.dataset.key;let ids=new Set();b.addEventListener('pointerdown',e=>{e.preventDefault();if(state!=='play')return;ids.add(e.pointerId);try{b.setPointerCapture(e.pointerId);}catch{}touchCounts.set(k,ids.size);keys.add(k);pressed.add(k);b.classList.add('held');});const release=e=>{ids.delete(e.pointerId);touchCounts.set(k,ids.size);if(!ids.size){keys.delete(k);b.classList.remove('held');}};b.addEventListener('pointerup',release);b.addEventListener('pointercancel',release);b.addEventListener('lostpointercapture',release);}
+const keyboardCodes = new Set();
+const controlButtons = [...$('controls').querySelectorAll('[data-key]')];
+const buttonPointers = new Map();
+const joystick = $('joystick');
+const stick = {pointer: null, originX: 0, originY: 0, x: 0, y: 0};
+const stickDeadZone = 9;
+const stickTravel = 23;
+const diagonalThreshold = Math.tan(Math.PI / 8);
+
+function isHeld(key) {
+  if (keys.has(key)) return true;
+  for (const button of buttonPointers.values()) {
+    if (button.dataset.key === key) return true;
+  }
+  return false;
+}
+
+function showHeld(key) {
+  const held = isHeld(key);
+  for (const button of controlButtons) {
+    if (button.dataset.key === key) button.classList.toggle('held', held);
+  }
+}
+
+function releaseCapture(element, pointer) {
+  if (element.hasPointerCapture(pointer)) element.releasePointerCapture(pointer);
+}
+
+function resetStick() {
+  if (stick.pointer === null) return;
+  const pointer = stick.pointer;
+  stick.pointer = null;
+  stick.x = stick.y = 0;
+  joystick.classList.remove('active');
+  for (const name of ['left', 'top', 'x', 'y']) joystick.style.removeProperty('--stick-' + name);
+  releaseCapture(joystick, pointer);
+}
+
+function clearInput() {
+  keys.clear();
+  keyboardCodes.clear();
+  pressed.clear();
+  resetStick();
+  const activePointers = [...buttonPointers];
+  buttonPointers.clear();
+  for (const [pointer, button] of activePointers) releaseCapture(button, pointer);
+  for (const button of controlButtons) button.classList.remove('held');
+}
+
+addEventListener('keydown', event => {
+  const key = keymap[event.code] || event.code;
+  if (!allowed.has(key)) return;
+  event.preventDefault();
+  if (event.repeat) return;
+  if (key === 'Enter') {
+    if (state !== 'play') action();
+    return;
+  }
+  if (key === 'KeyP' || key === 'Escape') { pause(); return; }
+  if (key === 'KeyF') { fullscreen(); return; }
+  keyboardCodes.add(event.code);
+  keys.add(key);
+  pressed.add(key);
+  showHeld(key);
+});
+
+addEventListener('keyup', event => {
+  const key = keymap[event.code] || event.code;
+  if (!keyboardCodes.delete(event.code)) return;
+  if (![...keyboardCodes].some(code => (keymap[code] || code) === key)) keys.delete(key);
+  showHeld(key);
+});
+
+addEventListener('blur', clearInput);
+document.addEventListener('visibilitychange', () => {
+  if (document.hidden && state === 'play') pause();
+});
+window.screen.orientation?.addEventListener('change', clearInput);
+
+joystick.addEventListener('pointerdown', event => {
+  if (state !== 'play' || stick.pointer !== null || event.button !== 0) return;
+  event.preventDefault();
+  joystick.setPointerCapture(event.pointerId);
+  stick.pointer = event.pointerId;
+  stick.originX = event.clientX;
+  stick.originY = event.clientY;
+  const bounds = joystick.getBoundingClientRect();
+  // Keep the ring inside the pad while measuring movement from the actual touch point.
+  joystick.style.setProperty('--stick-left', clamp(event.clientX - bounds.left, 35, bounds.width - 35) + 'px');
+  joystick.style.setProperty('--stick-top', clamp(event.clientY - bounds.top, 35, bounds.height - 51) + 'px');
+  joystick.classList.add('active');
+});
+
+joystick.addEventListener('pointermove', event => {
+  if (event.pointerId !== stick.pointer) return;
+  const dx = event.clientX - stick.originX;
+  const dy = event.clientY - stick.originY;
+  const distance = Math.hypot(dx, dy);
+  const scale = Math.min(1, stickTravel / (distance || 1));
+  joystick.style.setProperty('--stick-x', dx * scale + 'px');
+  joystick.style.setProperty('--stick-y', dy * scale + 'px');
+  stick.x = distance >= stickDeadZone && Math.abs(dx) >= Math.abs(dy) * diagonalThreshold ? Math.sign(dx) : 0;
+  stick.y = distance >= stickDeadZone && Math.abs(dy) >= Math.abs(dx) * diagonalThreshold ? Math.sign(dy) : 0;
+});
+
+const pointerEndEvents = ['pointerup', 'pointercancel', 'lostpointercapture'];
+for (const type of pointerEndEvents) {
+  joystick.addEventListener(type, event => {
+    if (event.pointerId === stick.pointer) resetStick();
+  });
+}
+
+for (const button of controlButtons) {
+  const key = button.dataset.key;
+  button.addEventListener('pointerdown', event => {
+    if (state !== 'play' || event.button !== 0) return;
+    event.preventDefault();
+    button.setPointerCapture(event.pointerId);
+    buttonPointers.set(event.pointerId, button);
+    pressed.add(key);
+    showHeld(key);
+  });
+  for (const type of pointerEndEvents) {
+    button.addEventListener(type, event => {
+      if (buttonPointers.get(event.pointerId) !== button) return;
+      buttonPointers.delete(event.pointerId);
+      showHeld(key);
+    });
+  }
+}
 $('primary').addEventListener('click',()=>{try{action();}catch(err){window.__inkBootFail(err);}});
 $('continueRun').addEventListener('click',()=>{try{restoreRun();}catch(err){window.__inkBootFail(err);}});$('returnMenu').addEventListener('click',toMenu);
 for(const b of $('upgradeChoices').querySelectorAll('button'))b.addEventListener('click',()=>{if(state==='clear'&&!b.disabled){selectedUpgrade=b.dataset.upgrade;showUpgrades();}});
@@ -99,12 +225,13 @@ function takeHit(a,by,m,damage){if(a.dead||a.inv>0||a.dodge>0)return false;const
 a.hp=Math.max(0,a.hp-damage);if(a===P){addFocus(guard?12:5);if(!P.uses)P.weapon=null;combo=0;comboTime=0;if(!a.hp){state='over';saveBest();panel('GAME OVER','패배','도전 점수 '+score.toLocaleString()+' · 격파 '+kills+'명','처음부터','ENTER 새 게임 · 저장한 관문은 이어하기');clearInput();}}else if(by===P){if(m!==MOVES.burst)addFocus(7);combo++;comboTime=1.35;score+=Math.floor(damage*10*(1+Math.min(combo,12)*.035));if(!a.hp){a.dead=0.001;a.attack=null;kills++;score+=a.boss?1500:180;if(a.weapon&&!a.boss)drops.push({x:a.x,z:a.z,type:a.weapon});if(kills%5===0&&!a.boss)drops.push({x:a.x,z:a.z,type:'heal'});popup(a.x,a.y+2.8*a.scale,a.z,a.boss?'BOSS DOWN':'K.O.',1.1);}}return true;}
 function canHit(a,b,m){if(m===MOVES.burst)return Math.hypot(b.x-a.x,(b.z-a.z)*1.35)<=m.range&&Math.abs(b.y-a.y)<1.15;const dx=(b.x-a.x)*a.face,dz=Math.abs(b.z-a.z),dy=b.y-a.y;return dx>=-.25&&dx<=m.range*a.scale+.17*b.scale&&dz<.73+(m===MOVES.smash?.22:0)&&dy<.74*a.scale&&dy>-(a===P?1.3:.75);}
 function tickAttack(a,dt){if(!a.attack)return;let at=a.attack,m=MOVES[at.name],prev=at.t;at.t+=dt;if(at.t>=m.wind+.035&&prev<=m.end){if(!at.spent){at.spent=true;if(a===P&&['staff','blade'].includes(at.name)){P.uses=Math.max(0,P.uses-1);if(!P.uses)toast('무기 내구도 소진',1.2);}if(at.name==='burst')particles.push({type:'ring',x:a.x,y:a.y+.1,z:a.z,life:.34,max:.34,range:m.range});else if(a===P||a.boss)particles.push({type:'slash',x:a.x,y:a.y+(at.name==='kick'?1.3:1.55)*a.scale,z:a.z+.18,dir:a.face,life:.19,max:.19,range:m.range});}for(let b of (a===P?enemies:[P])){if(!at.hit.has(b.id)&&canHit(a,b,m)&&!b.dead){at.hit.add(b.id);takeHit(b,a,m,a===P?Math.round(m.damage*(1+upgrades.power*.10)):Math.round(a.damage*(at.name==='smash'?1.23:1)*(a.enraged?1.15:1)));}}}if(a.attack===at&&at.t>=m.duration){a.attack=null;if(a===P&&!P.uses)P.weapon=null;}}
-function pick(){let d=drops.filter(d=>d.type!=='heal'&&Math.hypot(d.x-P.x,(d.z-P.z)*1.2)<1.35).sort((a,b)=>Math.hypot(a.x-P.x,a.z-P.z)-Math.hypot(b.x-P.x,b.z-P.z))[0];if(!d){toast('가까운 무기에서 E를 누르세요',1);return;}if(P.weapon&&P.uses>0)drops.push({x:P.x-.45*P.face,z:P.z,type:P.weapon,uses:P.uses});P.weapon=d.type;P.uses=d.uses??((d.type==='blade'?10:12)+upgrades.skill*2);drops.splice(drops.indexOf(d),1);sfx('pickup');toast((P.weapon==='staff'?'장봉':'목검')+' 획득 · L로 공격',1.5);}
+function pick(){let d=drops.filter(d=>d.type!=='heal'&&Math.hypot(d.x-P.x,(d.z-P.z)*1.2)<1.35).sort((a,b)=>Math.hypot(a.x-P.x,a.z-P.z)-Math.hypot(b.x-P.x,b.z-P.z))[0];if(!d){toast('무기 가까이에서 줍기 또는 E',1);return;}if(P.weapon&&P.uses>0)drops.push({x:P.x-.45*P.face,z:P.z,type:P.weapon,uses:P.uses});P.weapon=d.type;P.uses=d.uses??((d.type==='blade'?10:12)+upgrades.skill*2);drops.splice(drops.indexOf(d),1);sfx('pickup');toast((P.weapon==='staff'?'장봉':'목검')+' 획득 · 무기 버튼 또는 L',1.5);}
 function nextBossMove(e){let list=e.kind==='staff'?['staff','smash','staff']:e.kind==='kicker'?['kick','kick','palm']:e.kind==='brute'?['smash','punch','smash']:e.kind==='blade'?['blade','kick','blade']:e.kind==='runner'?['hook','kick','upper']:e.kind==='sentinel'?['palm','smash','upper']:['palm','kick','upper','smash'];if(e.enraged)list=[...list,'upper','smash'];return list[(e.bossStep++)%list.length];}
 function tick(dt){clock+=dt;toastTime-=dt;if(toastTime<=0)$('toast').classList.remove('show');for(let f of floaters){f.life-=dt;f.y+=dt*.62;}floaters=floaters.filter(f=>f.life>0);for(let q of particles){q.life-=dt;if(q.type==='ink'){q.x+=q.vx*dt;q.y+=q.vy*dt;q.z+=q.vz*dt;q.vy-=8*dt;}}particles=particles.filter(q=>q.life>0);shake=Math.max(0,shake-dt);if(state!=='play'){pressed.clear();return;}
 if(hitstop>0){hitstop-=dt;return;}comboTime-=dt;if(comboTime<=0)combo=0;P.chainTime-=dt;if(P.chainTime<=0)P.chain=0;
-let sx=Number(keys.has('ArrowRight'))-Number(keys.has('ArrowLeft')),sz=Number(keys.has('ArrowDown'))-Number(keys.has('ArrowUp'));
-if(P.stun<=0&&!P.attack&&P.dodge<=0){P.guard=keys.has('KeyQ')&&P.y<.1;if(sx)P.face=sign(sx);if(pressed.has('ShiftLeft')&&P.y<.1&&!P.guard){P.dodge=.38;P.inv=.4;P.guard=false;P.dodgeDir=sx||P.face;}if(pressed.has('Space')&&P.y<.05&&!P.guard&&P.dodge<=0){P.vy=5.75;P.y=.02;sfx('jump');}if(pressed.has('KeyE')&&P.y<.25)pick();if(!P.guard&&P.dodge<=0){if(pressed.has('KeyR')){if(focus>=100&&attack(P,'burst')){focus=0;P.inv=Math.max(P.inv,.48);toast('필살기 · 먹선 파동',1.0);}else if(focus<100)toast('기력이 100% 필요합니다',.7);}if(keys.has('KeyL')||pressed.has('KeyL'))attack(P,P.weapon&&P.uses?P.weapon:'palm');else if(keys.has('KeyK')||pressed.has('KeyK'))attack(P,'kick');else if(keys.has('KeyJ')||pressed.has('KeyJ')){let move=['punch','hook','upper'][P.chain%3];if(attack(P,move)){P.chain=(P.chain+1)%3;P.chainTime=.95;}}}}
+const sx = Number(isHeld('ArrowRight') || stick.x > 0) - Number(isHeld('ArrowLeft') || stick.x < 0);
+const sz = Number(isHeld('ArrowDown') || stick.y > 0) - Number(isHeld('ArrowUp') || stick.y < 0);
+if(P.stun<=0&&!P.attack&&P.dodge<=0){P.guard=isHeld('KeyQ')&&P.y<.1;if(sx)P.face=sign(sx);if(pressed.has('ShiftLeft')&&P.y<.1&&!P.guard){P.dodge=.38;P.inv=.4;P.guard=false;P.dodgeDir=sx||P.face;}if(pressed.has('Space')&&P.y<.05&&!P.guard&&P.dodge<=0){P.vy=5.75;P.y=.02;sfx('jump');}if(pressed.has('KeyE')&&P.y<.25)pick();if(!P.guard&&P.dodge<=0){if(pressed.has('KeyR')){if(focus>=100&&attack(P,'burst')){focus=0;P.inv=Math.max(P.inv,.48);toast('필살기 · 먹선 파동',1.0);}else if(focus<100)toast('기력이 100% 필요합니다',.7);}if(isHeld('KeyL')||pressed.has('KeyL'))attack(P,P.weapon&&P.uses?P.weapon:'palm');else if(isHeld('KeyK')||pressed.has('KeyK'))attack(P,'kick');else if(isHeld('KeyJ')||pressed.has('KeyJ')){let move=['punch','hook','upper'][P.chain%3];if(attack(P,move)){P.chain=(P.chain+1)%3;P.chainTime=.95;}}}}
 else P.guard=false;
 let walkFactor=P.stun>0?0:P.attack?.14:P.guard?.34:1;let d=Math.hypot(sx,sz)||1;let vx=sx/d*P.speed*walkFactor,vz=sz/d*P.speed*.67*walkFactor;if(P.dodge>0){vx=P.dodgeDir*8.3;vz=sz*1.5;}if(P.attack&&P.attack.t<MOVES[P.attack.name].wind+.06)vx+=P.face*.54;
 P.x+=vx*dt;P.z+=vz*dt;P.walk=mix(P.walk,clamp(Math.hypot(vx,vz)/P.speed,0,1),clamp(dt*12,0,1));P.phase+=dt*(3+P.walk*7.5);
@@ -116,7 +243,7 @@ P.x=clamp(P.x,0,gate??STAGES[stage].length-.25);for(let a of enemies)a.x=clamp(a
 for(let i=drops.length-1;i>=0;i--){let d=drops[i];if(d.type==='heal'&&Math.hypot(d.x-P.x,d.z-P.z)<.75&&P.y<.5){P.hp=Math.min(P.max,P.hp+24);drops.splice(i,1);sfx('pickup');toast('체력 +24',1);}}
 const alive=enemies.some(e=>!e.dead);if(!alive&&gate!==null&&!bossMade){gate=null;cleared=wave;toast('GO →',1.1);}if(!alive&&!bossMade&&wave<4&&P.x>=[4.0,13.0,22.0,STAGES[stage].length-10][wave])spawnWave(wave);if(!alive&&!bossMade&&wave===4&&gate===null&&P.x>=STAGES[stage].length-5.5)spawnBoss();if(bossMade&&!enemies.some(e=>!e.dead)){score+=500+Math.round(P.hp*5);saveBest();sfx('win');if(stage===STAGES.length-1){state='win';forgetCheckpoint();panel('ALL CLEAR','무림 제패','열 관문을 모두 통과했습니다! 점수 '+score.toLocaleString()+' · 격파 '+kills+'명','다시 도전','ENTER 재시작');}else{state='clear';panel('STAGE CLEAR','관문 돌파','강화 하나를 선택하세요. 다음 관문에서 체력 일부 회복 · 점수 '+score.toLocaleString(),'다음 스테이지','ENTER 선택 확정 및 계속');showUpgrades();}clearInput();}
 enemies=enemies.filter(e=>!e.dead||e.dead<.85);cam=mix(cam,clamp(P.x+1.45,2.1,STAGES[stage].length-2.7),1-Math.exp(-dt*5.8));pressed.clear();saveBest();updateHud();}
-function updateHud(){let st=STAGES[stage];$('hpText').textContent=Math.ceil(P.hp)+' / '+P.max;$('hpBar').style.width=100*P.hp/P.max+'%';$('hpMeter').setAttribute('aria-valuemax',P.max);$('hpMeter').setAttribute('aria-valuenow',Math.ceil(P.hp));$('focusBar').style.width=focus+'%';$('focusText').textContent=focus>=100?'READY · R':'기력 '+Math.floor(focus)+'%';$('focusMeter').setAttribute('aria-valuenow',Math.floor(focus));$('special').classList.toggle('charged',focus>=100);$('stageTotal').textContent=String(STAGES.length).padStart(2,'0');$('stageNum').textContent=String(stage+1).padStart(2,'0');$('stageName').textContent=st.name;$('chapter').textContent='CH.'+String(stage+1).padStart(2,'0');$('score').textContent=String(score).padStart(6,'0');$('best').textContent=String(best).padStart(6,'0');$('weapon').textContent=P.weapon?(P.weapon==='staff'?'장봉':'목검')+' '+P.uses:'맨손';$('combo').textContent=combo>0?'COMBO ×'+combo:'COMBO —';let code=`${cleared}-${wave}-${bossMade}-${state}`;if($('steps').dataset.code!==code){$('steps').dataset.code=code;$('steps').innerHTML=Array.from({length:5},(_,i)=>`<i class="${i<cleared||i===4&&(state==='clear'||state==='win')?'done':i===wave-1&&gate!==null||i===4&&bossMade?'current':''}"></i>`).join('');}let b=enemies.find(e=>e.boss&&!e.dead);$('boss').hidden=!b;if(b){$('bossName').textContent='BOSS · '+st.boss+(b.enraged?' · II':'');$('bossHp').textContent=Math.ceil(b.hp)+' / '+b.max;$('bossBar').style.width=100*b.hp/b.max+'%';}$('objective').textContent=b?'보스를 쓰러뜨리세요':gate!==null?'적을 모두 물리치세요':'오른쪽으로 이동 →';}
+function updateHud(){let st=STAGES[stage];$('hpText').textContent=Math.ceil(P.hp)+' / '+P.max;$('hpBar').style.width=100*P.hp/P.max+'%';$('hpMeter').setAttribute('aria-valuemax',P.max);$('hpMeter').setAttribute('aria-valuenow',Math.ceil(P.hp));$('focusBar').style.width=focus+'%';$('focusText').textContent=focus>=100?'필살기 준비':'기력 '+Math.floor(focus)+'%';$('focusMeter').setAttribute('aria-valuenow',Math.floor(focus));$('special').classList.toggle('charged',focus>=100);$('stageTotal').textContent=String(STAGES.length).padStart(2,'0');$('stageNum').textContent=String(stage+1).padStart(2,'0');$('stageName').textContent=st.name;$('chapter').textContent='CH.'+String(stage+1).padStart(2,'0');$('score').textContent=String(score).padStart(6,'0');$('best').textContent=String(best).padStart(6,'0');$('weapon').textContent=P.weapon?(P.weapon==='staff'?'장봉':'목검')+' '+P.uses:'맨손';$('combo').textContent=combo>0?'COMBO ×'+combo:'COMBO —';let code=`${cleared}-${wave}-${bossMade}-${state}`;if($('steps').dataset.code!==code){$('steps').dataset.code=code;$('steps').innerHTML=Array.from({length:5},(_,i)=>`<i class="${i<cleared||i===4&&(state==='clear'||state==='win')?'done':i===wave-1&&gate!==null||i===4&&bossMade?'current':''}"></i>`).join('');}let b=enemies.find(e=>e.boss&&!e.dead);$('boss').hidden=!b;if(b){$('bossName').textContent='BOSS · '+st.boss+(b.enraged?' · II':'');$('bossHp').textContent=Math.ceil(b.hp)+' / '+b.max;$('bossBar').style.width=100*b.hp/b.max+'%';}$('objective').textContent=b?'보스를 쓰러뜨리세요':gate!==null?'적을 모두 물리치세요':'오른쪽으로 이동 →';}
 // Two-bone IK: fixed-length upper/lower segments, target and bend direction.
 function ik(root,target,l1,l2,pole){let delta=sub(target,root),d0=len(delta),dir=d0>.0001?mul(delta,1/d0):V(0,-1,0),d=clamp(d0,Math.abs(l1-l2)+.0001,l1+l2-.0001);let u=norm(sub(pole,mul(dir,dot(pole,dir))));if(len(u)<.1)u=norm(cross(dir,Math.abs(dir[2])<.8?V(0,0,1):V(1,0,0)));let along=(l1*l1-l2*l2+d*d)/(2*d),height=Math.sqrt(Math.max(0,l1*l1-along*along));return [add(root,add(mul(dir,along),mul(u,height))),add(root,mul(dir,d))];}
 function basePose(a){let w=a.walk,phase=a.phase,s=Math.sin(phase),cs=Math.cos(phase),breathe=Math.sin(clock*3+a.id)*.025;let p={hip:V(-.035*w,1.01-.045*w+Math.abs(cs)*.045*w+breathe,0),chest:V(.06+.12*w,1.64+breathe,0),head:V(.09+.11*w,2.13+breathe,0),frontFoot:V(mix(.29,s*.48,w),.06+Math.max(0,cs)*.25*w,.18),backFoot:V(mix(-.30,-s*.48,w),.06+Math.max(0,-cs)*.25*w,-.20),frontHand:V(mix(.44,-s*.38+.19,w),mix(1.58,1.15+.16*cs,w),.30),backHand:V(mix(.27,s*.38+.16,w),mix(1.48,1.17-.15*cs,w),-.27),twist:0};if(a.y>.07){p.hip[1]-=.12;p.chest[1]-=.12;p.head[1]-=.12;p.frontFoot=V(.46,.52,.18);p.backFoot=V(-.32,.27,-.2);p.frontHand=V(.48,1.75,.30);p.backHand=V(-.25,1.48,-.27);}return p;}
