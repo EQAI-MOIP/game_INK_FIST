@@ -11,8 +11,32 @@
 <section class="cabinet" aria-label="게임 화면">
 <div class="hud"><div class="health"><div class="label"><b>PLAYER</b><span id="hpText">100 / 100</span></div><div class="meter" role="progressbar" aria-label="체력" id="hpMeter" aria-valuemin="0" aria-valuemax="100" aria-valuenow="100"><i id="hpBar"></i></div><div class="subline"><span id="weapon">맨손</span><span id="combo">COMBO —</span></div><div class="focus-line"><div class="meter focus-meter" id="focusMeter" role="progressbar" aria-label="기력" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0"><i id="focusBar"></i></div><span id="focusText">기력 0%</span></div></div><div class="stage-info"><span class="eyebrow">STAGE <b id="stageNum">01</b> / <b id="stageTotal">10</b></span><strong id="stageName">수련의 도장</strong><div class="steps" id="steps" aria-label="진행도"></div></div><div class="score"><span class="eyebrow">SCORE</span><strong id="score">000000</strong><span>BEST <b id="best">000000</b></span></div></div>
 <div class="arena" id="arena"><canvas id="game" aria-label="3차원 흑백 스틱맨 격투 전장"></canvas><canvas id="fx" aria-hidden="true"></canvas><div class="arena-label"><span id="chapter">CH.01</span><span id="objective">오른쪽으로 이동</span></div><div class="boss" id="boss" hidden><div class="label"><b id="bossName">BOSS</b><span id="bossHp"></span></div><div class="meter"><i id="bossBar"></i></div></div><div class="toast" id="toast" aria-live="polite"></div><div class="overlay" id="overlay"><div class="panel"><span class="eyebrow" id="panelKicker">THE TEN INK TRIALS</span><h2 id="panelTitle">먹선의<br>무인<span class="period">.</span></h2><p id="panelDesc">한 줄의 몸, 열 번의 결투.<br>열 관문을 돌파하고 능력을 강화하세요. 기력을 모아 필살기를 발동하세요.</p><div class="upgrade-choices" id="upgradeChoices" hidden aria-label="관문 보상 선택"><button type="button" data-upgrade="vital" aria-pressed="true"><b>체력 단련</b><small>최대 체력 +15</small></button><button type="button" data-upgrade="power" aria-pressed="false"><b>강권 수련</b><small>공격력 +10%</small></button><button type="button" data-upgrade="skill" aria-pressed="false"><b>기력 수련</b><small>기력 · 무기 강화</small></button></div><button type="button" class="primary" id="primary" disabled>게임 준비 중…</button><button type="button" id="continueRun" class="secondary" hidden>이어하기</button><button type="button" id="returnMenu" class="secondary" hidden>타이틀로</button><div class="overlay-hint" id="panelHint">실행 준비 중입니다. 미리보기에서 멈추면 파일을 내려받아 브라우저로 열어주세요.</div><div id="saveStatus" class="renderer-status" hidden></div><div id="rendererStatus" class="renderer-status" aria-live="polite"></div><div id="error" role="alert" hidden></div><noscript><p class="boot-error">이 화면에서는 JavaScript가 실행되지 않습니다. HTML 파일을 내려받아 Chrome 또는 Edge에서 열어주세요.</p></noscript></div></div></div>
-<div class="controls" id="controls"><div class="control-group move"><button data-key="ArrowLeft" aria-label="왼쪽 이동"><b>←</b><small>좌</small></button><div class="vertical"><button data-key="ArrowUp" aria-label="뒤로 이동">↑</button><button data-key="ArrowDown" aria-label="앞으로 이동">↓</button></div><button data-key="ArrowRight" aria-label="오른쪽 이동"><b>→</b><small>우</small></button><button data-key="Space" class="utility" aria-label="점프"><b>↥</b><small>점프</small></button></div><div class="control-group actions"><button data-key="KeyQ" class="utility"><b>Q</b><small>방어</small></button><button data-key="ShiftLeft" class="utility"><b>⇧</b><small>회피</small></button><button data-key="KeyJ"><b>J</b><small>주먹</small></button><button data-key="KeyK"><b>K</b><small>발차기</small></button><button data-key="KeyL"><b>L</b><small>무기</small></button><button data-key="KeyR" id="special" class="special"><b>R</b><small>필살기</small></button><button data-key="KeyE" class="utility"><b>E</b><small>줍기</small></button></div></div>
-</section><footer><span>직접 제작한 3D 모델 · WebGL · 외부 리소스 없음</span><span>v1.2.0 · WASD / 방향키 이동 · R 필살기 · P 일시정지</span></footer>
+<div class="controls" id="controls">
+  <div class="control-group move" aria-label="이동 조작">
+    <button type="button" data-key="ArrowLeft" aria-label="왼쪽 이동"><b>←</b><small>좌</small></button>
+    <div class="vertical">
+      <button type="button" data-key="ArrowUp" aria-label="뒤로 이동">↑</button>
+      <button type="button" data-key="ArrowDown" aria-label="앞으로 이동">↓</button>
+    </div>
+    <button type="button" data-key="ArrowRight" aria-label="오른쪽 이동"><b>→</b><small>우</small></button>
+    <button type="button" data-key="Space" class="utility"><b>↥</b><small>점프</small></button>
+  </div>
+  <div id="joystick" class="joystick" role="group" aria-label="이동 조이스틱. 터치한 지점에서 이동 방향으로 밀기">
+    <span class="stick-base" aria-hidden="true"><i class="stick-knob"></i></span>
+    <span class="stick-label" aria-hidden="true">이동</span>
+  </div>
+  <div class="control-group actions" role="group" aria-label="전투 조작">
+    <button type="button" data-key="Space" class="utility touch-jump" aria-label="점프"><b>↥</b><small>점프</small></button>
+    <button type="button" data-key="ShiftLeft" class="utility" aria-label="회피"><b>⇧</b><small>회피</small></button>
+    <button type="button" data-key="KeyQ" class="utility" aria-label="방어"><b>Q</b><small>방어</small></button>
+    <button type="button" data-key="KeyE" class="utility" aria-label="무기 줍기"><b>E</b><small>줍기</small></button>
+    <button type="button" data-key="KeyJ" class="strike" aria-label="주먹"><b>J</b><small>주먹</small></button>
+    <button type="button" data-key="KeyK" class="strike" aria-label="발차기"><b>K</b><small>발차기</small></button>
+    <button type="button" data-key="KeyL" class="strike" aria-label="무기 공격"><b>L</b><small>무기</small></button>
+    <button type="button" data-key="KeyR" id="special" class="special strike" aria-label="필살기"><b>R</b><small>필살기</small></button>
+  </div>
+</div>
+</section><footer><span>직접 제작한 3D 모델 · WebGL · 외부 리소스 없음</span><span class="keyboard-hint">v1.2.0 · WASD / 방향키 이동 · R 필살기 · P 일시정지</span></footer>
 
 </main><script>
 // Bootstrap error UI is independent of the engine, including parse/load failures.

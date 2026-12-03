@@ -15,6 +15,17 @@ def content(manual=False, storage=None, extra=''):
     if storage is not None:
         extra='window.__testStorage='+json.dumps(storage)+''';Object.defineProperty(window,'localStorage',{configurable:true,value:{getItem(k){return Object.hasOwn(window.__testStorage,k)?window.__testStorage[k]:null},setItem(k,v){window.__testStorage[k]=String(v)},removeItem(k){delete window.__testStorage[k]}}});'''+extra
     return html.replace('<head>','<head><script>'+extra+'</script>',1) if extra else html
+def touch_point(locator, pointer=1, x=None, y=None):
+    bounds=locator.bounding_box()
+    return {'id':pointer,'x':bounds['x']+(bounds['width']/2 if x is None else x),
+            'y':bounds['y']+(bounds['height']/2 if y is None else y)}
+
+def touch(client, kind, *points):
+    client.send('Input.dispatchTouchEvent', {'type':kind,'touchPoints':list(points)})
+
+def moved(point, x, y):
+    return {**point,'x':point['x']+x,'y':point['y']+y}
+
 JS=r'''() => {
  const t=__inkTest, out=[];const ok=(name,pass)=>out.push({name,pass:!!pass});const snap=()=>t.snapshot();const step=n=>t.step(n);const press=(k,n=1)=>{t.keys.add(k);t.pressed.add(k);step(n);t.keys.delete(k);};const reset=()=>t.start();
  ok('renderer initializes',!!t&&(snap().primitives>0||snap().vertices>0));document.querySelector('#primary').click();ok('start button',snap().state==='play');
@@ -54,16 +65,102 @@ with sync_playwright() as p:
         if mobile:pg.locator('#primary').tap(timeout=3000)
         else:pg.locator('#primary').click(timeout=3000)
         check(name+' clicked start',pg.locator('#overlay').is_hidden() and not errs)
-        if mobile:pg.locator('[data-key=ArrowRight]').dispatch_event('pointerdown',{'pointerId':1,'pointerType':'touch'})
+        if mobile:
+            client=pg.context.new_cdp_session(pg)
+            origin=touch_point(pg.locator('#joystick'))
+            touch(client,'touchStart',origin)
+            touch(client,'touchMove',moved(origin,40,0))
         else:pg.keyboard.down('ArrowRight')
         pg.wait_for_timeout(1400)
-        if mobile:pg.locator('[data-key=ArrowRight]').dispatch_event('pointerup',{'pointerId':1,'pointerType':'touch'})
+        if mobile:touch(client,'touchEnd')
         else:pg.keyboard.up('ArrowRight')
         check(name+' live movement/wave',pg.locator('#objective').text_content()=='적을 모두 물리치세요' and not errs)
         if not mobile:pg.keyboard.press('KeyP');check(name+' pause',pg.locator('#primary').text_content().startswith('계속하기'));pg.locator('#primary').click();check(name+' resume',pg.locator('#overlay').is_hidden())
         pg.close()
-    for w,h in [(360,780),(390,844),(844,390),(768,1024),(1280,800)]:
-        pg=b.new_page(viewport={'width':w,'height':h},has_touch=w<850);pg.set_content(content(manual=True,storage={}));pg.locator('#primary').click();check(f'{w}x{h} controls fit',pg.evaluate('''() => document.documentElement.scrollWidth<=innerWidth && [...document.querySelectorAll('.controls button')].every(b=>{let r=b.getBoundingClientRect();return r.left>=0&&r.right<=innerWidth+1})'''));pg.close()
+    pg=b.new_page(viewport={'width':390,'height':844},has_touch=True)
+    pg.set_content(content(manual=True,storage={}))
+    pg.locator('#primary').tap()
+    client=pg.context.new_cdp_session(pg)
+    joystick=pg.locator('#joystick')
+    origin=touch_point(joystick,x=22,y=34)
+    guard=touch_point(pg.locator('.actions [data-key=KeyQ]'),2)
+    punch=touch_point(pg.locator('.actions [data-key=KeyJ]'),3)
+    snap=lambda: pg.evaluate('__inkTest.snapshot().player')
+    step=lambda n: pg.evaluate('(n) => __inkTest.step(n)',n)
+    touch(client,'touchStart',origin)
+    touch(client,'touchMove',moved(origin,4,2))
+    step(8)
+    check('joystick dead zone off center',snap()['x']==1.1 and snap()['z']==0)
+    touch(client,'touchMove',moved(origin,0,-40))
+    step(8)
+    check('joystick upward moves into the arena',snap()['x']==1.1 and snap()['z']<-.2)
+    touch(client,'touchMove',moved(origin,42,42))
+    step(8)
+    check('joystick diagonal moves right and down',snap()['x']>1.4 and snap()['z']>-.2)
+    left=moved(origin,-32,0)
+    before=snap()
+    touch(client,'touchMove',left)
+    step(8)
+    check('joystick steering reverses while held outside the pad',
+          snap()['x']<before['x'] and snap()['z']==before['z'] and snap()['face']==-1)
+    right=moved(origin,42,0)
+    touch(client,'touchMove',right)
+    touch(client,'touchStart',right,guard)
+    before=snap()
+    step(8)
+    check('touch guard and movement work together',snap()['x']>before['x'] and snap()['guard'])
+    touch(client,'touchCancel')
+    before=snap()
+    step(8)
+    check('touch cancellation clears stick and guard',
+          snap()['x']==before['x'] and not snap()['guard'] and not pg.locator('.joystick.active, .controls .held').count())
+    touch(client,'touchStart',origin)
+    touch(client,'touchMove',right)
+    touch(client,'touchStart',right,punch)
+    before=snap()
+    step(8)
+    check('touch punch works while moving',snap()['x']>before['x'] and snap()['attack']=='punch')
+    touch(client,'touchEnd')
+    step(30)
+    before=snap()
+    step(8)
+    check('touch release stops movement and repeated attacks',
+          snap()['x']==before['x'] and snap()['attack'] is None and not pg.locator('.joystick.active, .controls .held').count())
+    pg.keyboard.down('KeyQ')
+    touch(client,'touchStart',guard)
+    touch(client,'touchEnd')
+    step(1)
+    check('releasing touch guard preserves the held keyboard guard',snap()['guard'])
+    pg.keyboard.up('KeyQ')
+    step(1)
+    check('releasing the keyboard guard ends guard',not snap()['guard'])
+    touch(client,'touchStart',origin)
+    touch(client,'touchMove',right)
+    pg.keyboard.press('KeyP')
+    pg.keyboard.press('KeyP')
+    touch(client,'touchMove',moved(origin,48,0))
+    before=snap()
+    step(8)
+    check('pause clears held touch input before resuming',snap()['x']==before['x'] and not pg.locator('.joystick.active').count())
+    touch(client,'touchEnd')
+    pg.close()
+    for w,h in [(320,568),(360,780),(390,844),(667,375),(844,390),(768,1024),(1280,800)]:
+        mobile=w<850
+        pg=b.new_page(viewport={'width':w,'height':h},has_touch=mobile)
+        pg.set_content(content(manual=True,storage={}))
+        pg.locator('#primary').click()
+        layout=pg.evaluate("""() => {
+          const boxes = [...document.querySelectorAll('.controls button')]
+            .filter(button => button.getClientRects().length).map(button => button.getBoundingClientRect());
+          const stick = document.querySelector('#joystick').getBoundingClientRect();
+          return {fits: document.documentElement.scrollWidth <= innerWidth &&
+              boxes.every(r => r.left >= 0 && r.right <= innerWidth + 1 && r.bottom <= innerHeight),
+            touch: boxes.length === 8 && boxes.every(r => r.width >= 44 && r.height >= 44 && r.left > stick.right),
+            stick: stick.width > 0};
+        }""")
+        check(f'{w}x{h} controls fit',layout['fits'])
+        check(f'{w}x{h} appropriate movement controls',layout['stick']==mobile and (not mobile or layout['touch']))
+        pg.close()
     pg=b.new_page();pg.set_content(HTML);pg.keyboard.press('Enter');check('Enter start',pg.locator('#overlay').is_hidden());pg.evaluate("window.dispatchEvent(new Event('blur'))");check('focus loss does not repause',pg.locator('#overlay').is_hidden());pg.close()
     pg=b.new_page();pg.set_content(content(extra='HTMLCanvasElement.prototype.getContext=function(){return null};'));check('renderer failure explicitly reported',pg.locator('html').get_attribute('data-ink-status')=='failed' and pg.locator('#error').is_visible());pg.close()
     pg=b.new_page();pg.set_content(HTML.replace("'use strict';", "'use strict';\nconst = ;",1));check('engine parse failure explicitly reported',pg.locator('html').get_attribute('data-ink-status')=='failed' and pg.locator('#error').is_visible());pg.close();b.close()
